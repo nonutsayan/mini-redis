@@ -1,0 +1,16 @@
+# Compiled binaries and OS files
+*.exe
+*.dll
+*.so
+*.dylib
+/bin/
+/dist/
+.DS_Store
+Thumbs.db
+
+# Runtime persistence logs
+*.aof
+*.aof.tmp
+
+# Local environment overrides
+.env

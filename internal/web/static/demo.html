@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mini-Redis — Real-World Business Demo</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --surface-subtle: #fafbfc;
+      --border: #e2e6ec;
+      --text: #111827;
+      --muted: #667085;
+      --accent: #dc2626;
+      --ok: #059669;
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    .shell { max-width: 1200px; margin: 0 auto; padding: 16px 20px 32px; }
+    .topbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding-bottom: 14px; margin-bottom: 16px; border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-title { font-size: 16px; font-weight: 650; }
+    .brand-sub { font-size: 12px; color: var(--muted); margin-left: 6px; }
+    .nav-tabs {
+      display: inline-flex; border: 1px solid var(--border); border-radius: 6px;
+      background: var(--surface); overflow: hidden;
+    }
+    .nav-tab {
+      text-decoration: none; font-size: 12.5px; font-weight: 500;
+      padding: 6px 11px; color: var(--muted); border-right: 1px solid var(--border);
+    }
+    .nav-tab:last-child { border-right: none; }
+    .nav-tab.active { background: var(--text); color: #ffffff; }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+    .panel {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 8px; padding: 16px; min-width: 0;
+    }
+    .panel-head {
+      display: flex; justify-content: space-between; align-items: baseline;
+      gap: 8px; margin-bottom: 10px; flex-wrap: wrap;
+    }
+    .panel-title { font-size: 15px; font-weight: 650; }
+    .panel-tag { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+    .desc { font-size: 13px; color: var(--muted); margin: 0 0 14px; }
+
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    select, button {
+      font-family: var(--sans); font-size: 13px; border-radius: 6px;
+      padding: 7px 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text);
+    }
+    button { cursor: pointer; font-weight: 500; }
+    button:hover { background: var(--surface-subtle); }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+    button.primary:hover { background: #b91c1c; border-color: #b91c1c; }
+
+    .result-box {
+      border: 1px solid var(--border); border-radius: 6px; background: var(--surface-subtle);
+      padding: 12px; font-size: 13px;
+    }
+    .metric-row {
+      display: flex; justify-content: space-between; gap: 8px;
+      padding: 5px 0; border-bottom: 1px solid var(--border);
+    }
+    .metric-row:last-child { border-bottom: none; }
+    .metric-row span:first-child { color: var(--muted); }
+    .metric-row span:last-child { font-family: var(--mono); font-variant-numeric: tabular-nums; font-weight: 600; }
+    .hit { color: var(--ok); }
+    .miss { color: var(--accent); }
+
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th {
+      text-align: left; font-size: 12px; font-weight: 500; color: var(--muted);
+      padding: 8px 10px; border-bottom: 1px solid var(--border);
+    }
+    td {
+      padding: 8px 10px; border-bottom: 1px solid var(--border);
+      font-family: var(--mono); font-variant-numeric: tabular-nums;
+    }
+    th.num, td.num { text-align: right; }
+    td.val-cell { max-width: 480px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+    .empty-row { text-align: center; color: var(--muted); font-family: var(--sans); padding: 18px; }
+
+    @media (max-width: 860px) {
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="2" y="3" width="20" height="5" rx="1.5" stroke="#dc2626" stroke-width="1.8" />
+          <rect x="2" y="10" width="20" height="5" rx="1.5" stroke="#111827" stroke-width="1.6" />
+          <rect x="2" y="17" width="12" height="4" rx="1.5" fill="#dc2626" />
+        </svg>
+        <div>
+          <span class="brand-title">ShopFast Backend Demo</span>
+          <span class="brand-sub">Powered by Mini-Redis</span>
+        </div>
+      </div>
+      <nav class="nav-tabs" aria-label="Views">
+        <a class="nav-tab" href="/">Dashboard</a>
+        <a class="nav-tab active" href="/demo.html">Business Demo</a>
+      </nav>
+    </header>
+
+    <section class="grid-2">
+      <!-- Use Case 1: Cache-Aside Speedup -->
+      <div class="panel">
+        <div class="panel-head">
+          <div class="panel-title">1. E-Commerce Product Cache (Cache-Aside)</div>
+          <div class="panel-tag">GET / SET EX 30 / DEL</div>
+        </div>
+        <p class="desc">
+          First click misses the cache and simulates a <strong>140 ms SQL query</strong>, then caches the JSON in Mini-Redis for 30s. Click again to read directly from RAM in under 1 ms.
+        </p>
+        <div class="controls">
+          <select id="sku-select" aria-label="Choose product SKU">
+            <option value="SKU-101">SKU-101 · Wireless Headphones (₹4,999)</option>
+            <option value="SKU-102">SKU-102 · Mechanical Keyboard (₹3,799)</option>
+            <option value="SKU-103">SKU-103 · 4K Developer Monitor (₹24,999)</option>
+            <option value="SKU-104">SKU-104 · USB-C 10Gbps Dock (₹2,199)</option>
+          </select>
+          <button id="fetch-btn" class="primary" type="button">Fetch Product</button>
+          <button id="inval-btn" type="button">Invalidate Cache</button>
+        </div>
+        <div class="result-box">
+          <div class="metric-row"><span>Source</span><span id="p-source">Click Fetch Product</span></div>
+          <div class="metric-row"><span>Response Time</span><span id="p-latency">—</span></div>
+          <div class="metric-row"><span>Product</span><span id="p-name">—</span></div>
+          <div class="metric-row"><span>Price &amp; Stock</span><span id="p-price">—</span></div>
+          <div class="metric-row"><span>Cache Key TTL</span><span id="p-ttl">—</span></div>
+        </div>
+      </div>
+
+      <!-- Use Case 2: Fixed-Window API Rate Limiter -->
+      <div class="panel">
+        <div class="panel-head">
+          <div class="panel-title">2. Checkout API Rate Limiter</div>
+          <div class="panel-tag">INCR + EXPIRE 15s (Max 5 req)</div>
+        </div>
+        <p class="desc">
+          Protects sensitive endpoints (login, OTP, checkout) from spam bots. Allows <strong>5 requests per 15 seconds</strong> using atomic <code>INCR</code> + <code>EXPIRE</code>, then returns <code>429 Too Many Requests</code>.
+        </p>
+        <div class="controls">
+          <button id="rl-btn" class="primary" type="button">Send Checkout Request</button>
+        </div>
+        <div class="result-box">
+          <div class="metric-row"><span>Decision</span><span id="r-status">Click Send Checkout Request</span></div>
+          <div class="metric-row"><span>Window Count</span><span id="r-count">—</span></div>
+          <div class="metric-row"><span>Remaining Quota</span><span id="r-rem">—</span></div>
+          <div class="metric-row"><span>Window Resets In</span><span id="r-ttl">—</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live Keys Created by the Demo -->
+    <section class="panel">
+      <div class="panel-head">
+        <div class="panel-title">Live Demo Keys Inside Mini-Redis</div>
+        <div class="panel-tag" id="demo-keys-meta">Auto-refreshing every 1s</div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Redis Key</th>
+            <th>Stored Payload</th>
+            <th class="num">TTL</th>
+          </tr>
+        </thead>
+        <tbody id="demo-keys-body">
+          <tr><td colspan="3" class="empty-row">No demo keys cached yet — try fetching a product or sending a checkout request above.</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+
+  <script>
+    const skuSelect = document.getElementById("sku-select");
+    const fetchBtn = document.getElementById("fetch-btn");
+    const invalBtn = document.getElementById("inval-btn");
+    const rlBtn = document.getElementById("rl-btn");
+
+    const pSource = document.getElementById("p-source");
+    const pLatency = document.getElementById("p-latency");
+    const pName = document.getElementById("p-name");
+    const pPrice = document.getElementById("p-price");
+    const pTTL = document.getElementById("p-ttl");
+
+    const rStatus = document.getElementById("r-status");
+    const rCount = document.getElementById("r-count");
+    const rRem = document.getElementById("r-rem");
+    const rTTL = document.getElementById("r-ttl");
+
+    const demoKeysBody = document.getElementById("demo-keys-body");
+
+    fetchBtn.addEventListener("click", async () => {
+      const id = skuSelect.value;
+      fetchBtn.disabled = true;
+      try {
+        const res = await fetch("/api/demo/product?id=" + encodeURIComponent(id));
+        const data = await res.json();
+        pSource.textContent = data.source;
+        pSource.className = data.cache_hit ? "hit" : "miss";
+        pLatency.textContent = data.latency_ms.toFixed(2) + " ms";
+        pName.textContent = data.product.name;
+        pPrice.textContent = "₹" + data.product.price_inr.toLocaleString() + " (" + data.product.stock + " in stock)";
+        pTTL.textContent = data.ttl_seconds + "s remaining";
+        refreshKeys();
+      } finally {
+        fetchBtn.disabled = false;
+      }
+    });
+
+    invalBtn.addEventListener("click", async () => {
+      const id = skuSelect.value;
+      const res = await fetch("/api/demo/product?id=" + encodeURIComponent(id), { method: "DELETE" });
+      const data = await res.json();
+      pSource.textContent = data.invalidated ? "Cache invalidated (DEL " + data.cache_key + ")" : "Key was not cached";
+      pSource.className = "";
+      pTTL.textContent = "—";
+      refreshKeys();
+    });
+
+    rlBtn.addEventListener("click", async () => {
+      const res = await fetch("/api/demo/ratelimit", { method: "POST" });
+      const data = await res.json();
+      rStatus.textContent = data.allowed ? "200 OK · Allowed" : "429 Too Many Requests · Blocked";
+      rStatus.className = data.allowed ? "hit" : "miss";
+      rCount.textContent = data.count + " / " + data.limit;
+      rRem.textContent = String(data.remaining);
+      rTTL.textContent = data.ttl_seconds + "s";
+      refreshKeys();
+    });
+
+    async function refreshKeys() {
+      try {
+        const res = await fetch("/api/keys?limit=50");
+        const data = await res.json();
+        const filtered = (data.keys || []).filter(k =>
+          k.key.startsWith("product:") || k.key.startsWith("ratelimit:")
+        );
+        while (demoKeysBody.firstChild) demoKeysBody.removeChild(demoKeysBody.firstChild);
+        if (filtered.length === 0) {
+          const tr = document.createElement("tr");
+          const td = document.createElement("td");
+          td.colSpan = 3;
+          td.className = "empty-row";
+          td.textContent = "No demo keys cached yet — try fetching a product or sending a checkout request above.";
+          tr.appendChild(td);
+          demoKeysBody.appendChild(tr);
+          return;
+        }
+        for (const k of filtered) {
+          const tr = document.createElement("tr");
+          const tdKey = document.createElement("td");
+          tdKey.textContent = k.key;
+          const tdVal = document.createElement("td");
+          tdVal.className = "val-cell";
+          tdVal.textContent = k.value;
+          const tdTTL = document.createElement("td");
+          tdTTL.className = "num";
+          tdTTL.textContent = k.ttl_seconds < 0 ? "persistent" : k.ttl_seconds + "s";
+          tr.append(tdKey, tdVal, tdTTL);
+          demoKeysBody.appendChild(tr);
+        }
+      } catch (_) {}
+    }
+
+    setInterval(refreshKeys, 1000);
+    refreshKeys();
+  </script>
+</body>
+</html>

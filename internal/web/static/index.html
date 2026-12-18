@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mini-Redis — Live Observability Dashboard</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --surface-subtle: #fafbfc;
+      --border: #e2e6ec;
+      --text: #111827;
+      --muted: #667085;
+      --accent: #dc2626;
+      --accent-soft: #fef2f2;
+      --ok: #059669;
+      --ok-soft: #ecfdf5;
+      --warn: #d97706;
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .shell {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 16px 20px 28px;
+    }
+
+    /* Top Bar */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 14px;
+      margin-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-title {
+      font-size: 16px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+    }
+    .brand-sub {
+      font-size: 12px;
+      color: var(--muted);
+      margin-left: 6px;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 12px;
+      font-family: var(--mono);
+      color: var(--muted);
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+    .dot.live { background: var(--ok); }
+    .dot.err { background: var(--accent); }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 500;
+      border-radius: 6px;
+      padding: 7px 12px;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    button:hover:not(:disabled) {
+      background: var(--surface-subtle);
+      border-color: #cbd5e1;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    button.primary:hover:not(:disabled) {
+      background: #b91c1c;
+      border-color: #b91c1c;
+    }
+
+    .nav-tabs {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--surface);
+      overflow: hidden;
+    }
+    .nav-tab {
+      text-decoration: none;
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 6px 11px;
+      color: var(--muted);
+      border-right: 1px solid var(--border);
+    }
+    .nav-tab:last-child { border-right: none; }
+    .nav-tab.active {
+      background: var(--text);
+      color: #ffffff;
+    }
+
+    /* KPI Strip */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 16px;
+    }
+    .kpi-cell {
+      padding: 14px 16px;
+      border-right: 1px solid var(--border);
+    }
+    .kpi-cell:last-child { border-right: none; }
+    .kpi-label {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .kpi-value {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 22px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+    .kpi-unit {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--muted);
+      margin-left: 3px;
+    }
+    .kpi-sub {
+      margin-top: 4px;
+      font-size: 12px;
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--muted);
+    }
+
+    /* Main Workspace Grid */
+    .main-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr);
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 16px;
+      min-width: 0;
+    }
+
+    .panel-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .panel-title {
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .panel-meta {
+      font-size: 12px;
+      font-family: var(--mono);
+      color: var(--muted);
+    }
+
+    /* Chart */
+    .chart-wrap {
+      width: 100%;
+      height: 210px;
+    }
+    svg.chart {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .cmd-mix {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      font-family: var(--mono);
+    }
+    .mix-chip {
+      padding: 3px 8px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--surface-subtle);
+      color: var(--text);
+    }
+
+    /* Command Console + Bench Report */
+    .stack {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .console-form {
+      display: flex;
+      gap: 8px;
+    }
+    input[type="text"] {
+      flex: 1;
+      min-width: 0;
+      padding: 7px 10px;
+      font-family: var(--mono);
+      font-size: 13px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--surface);
+      color: var(--text);
+      outline: none;
+    }
+    input[type="text"]:focus {
+      border-color: var(--text);
+    }
+
+    .presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .preset-btn {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      padding: 3px 7px;
+      color: var(--muted);
+    }
+
+    .console-out {
+      margin-top: 10px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      font-family: var(--mono);
+      font-size: 12.5px;
+      min-height: 36px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .bench-rows {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px 12px;
+      font-size: 12.5px;
+    }
+    .bench-item {
+      display: flex;
+      justify-content: space-between;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+    }
+    .bench-item span:first-child { color: var(--muted); }
+    .bench-item span:last-child { font-family: var(--mono); font-variant-numeric: tabular-nums; font-weight: 500; }
+
+    /* Key Inspector Table */
+    .table-tools {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .table-tools input { max-width: 240px; }
+
+    .table-scroll {
+      width: 100%;
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th {
+      text-align: left;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--muted);
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    td {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      vertical-align: middle;
+    }
+    th.num, td.num { text-align: right; }
+    td.val-cell {
+      max-width: 420px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--muted);
+    }
+    .del-btn {
+      padding: 3px 8px;
+      font-size: 12px;
+      color: var(--accent);
+    }
+    .empty-row {
+      text-align: center;
+      color: var(--muted);
+      font-family: var(--sans);
+      padding: 20px;
+    }
+
+    @media (max-width: 1024px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .kpi-cell { border-bottom: 1px solid var(--border); }
+      .main-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 560px) {
+      .kpi-grid { grid-template-columns: 1fr; }
+      .bench-rows { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <!-- Shell Header -->
+    <header class="topbar">
+      <div class="brand">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="2" y="3" width="20" height="5" rx="1.5" stroke="#dc2626" stroke-width="1.8" />
+          <rect x="2" y="10" width="20" height="5" rx="1.5" stroke="#111827" stroke-width="1.6" />
+          <rect x="2" y="17" width="12" height="4" rx="1.5" fill="#dc2626" />
+        </svg>
+        <div>
+          <span class="brand-title">Mini-Redis</span>
+          <span class="brand-sub">In-Memory Engine &amp; Telemetry</span>
+        </div>
+        <div class="status-pill" id="conn-pill">
+          <span class="dot" id="conn-dot"></span>
+          <span id="conn-label">Connecting...</span>
+        </div>
+      </div>
+
+      <div class="actions">
+        <nav class="nav-tabs" aria-label="Views">
+          <a class="nav-tab active" href="/">Dashboard</a>
+          <a class="nav-tab" href="/demo.html">Business Demo</a>
+        </nav>
+        <button id="compact-btn" type="button" title="Rewrite AOF file with only live keys">Compact AOF</button>
+        <button id="bench-btn" class="primary" type="button">Run 10k Stress Test</button>
+      </div>
+    </header>
+
+    <!-- Honest Typographic KPI Strip -->
+    <section class="kpi-grid" aria-label="Engine metrics">
+      <div class="kpi-cell">
+        <div class="kpi-label">Throughput</div>
+        <div class="kpi-value"><span id="kpi-ops">0</span><span class="kpi-unit">ops/s</span></div>
+        <div class="kpi-sub">peak <span id="kpi-peak">0</span> ops/s</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-label">Cache Hit Rate</div>
+        <div class="kpi-value"><span id="kpi-hitrate">0.0</span><span class="kpi-unit">%</span></div>
+        <div class="kpi-sub"><span id="kpi-hits">0</span> hits · <span id="kpi-misses">0</span> misses</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-label">Keys in RAM</div>
+        <div class="kpi-value"><span id="kpi-keys">0</span><span class="kpi-unit" id="kpi-max"></span></div>
+        <div class="kpi-sub"><span id="kpi-evict">0</span> LRU evicted</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-label">p99 Latency</div>
+        <div class="kpi-value"><span id="kpi-p99">0.00</span><span class="kpi-unit">ms</span></div>
+        <div class="kpi-sub">avg <span id="kpi-avg">0.00</span> ms</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-label">AOF Disk Log</div>
+        <div class="kpi-value"><span id="kpi-aof">—</span></div>
+        <div class="kpi-sub"><span id="kpi-writes">0</span> writes · <span id="kpi-exp">0</span> expired</div>
+      </div>
+    </section>
+
+    <!-- Main 2-Col Workspace -->
+    <section class="main-grid">
+      <!-- Live Rolling Chart -->
+      <div class="panel">
+        <div class="panel-head">
+          <div class="panel-title">Throughput (Last 60 Seconds)</div>
+          <div class="panel-meta" id="chart-meta">Waiting for samples...</div>
+        </div>
+        <div class="chart-wrap">
+          <svg id="ops-chart" class="chart" viewBox="0 0 760 200" preserveAspectRatio="none"></svg>
+        </div>
+        <div class="cmd-mix" id="cmd-mix">
+          <span class="panel-meta">No commands recorded yet.</span>
+        </div>
+      </div>
+
+      <!-- Command Console + Benchmark Result -->
+      <div class="stack">
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title">Command Console</div>
+            <div class="panel-meta">Executes via Router → Store → AOF</div>
+          </div>
+          <form class="console-form" id="cmd-form">
+            <input id="cmd-input" type="text" placeholder="SET user:1 Anisa EX 45" autocomplete="off" />
+            <button type="submit">Run</button>
+          </form>
+          <div class="presets">
+            <button class="preset-btn" type="button" data-cmd='SET user:1 "Anisa" EX 45'>SET user:1 EX 45</button>
+            <button class="preset-btn" type="button" data-cmd="INCR visits">INCR visits</button>
+            <button class="preset-btn" type="button" data-cmd="GET user:1">GET user:1</button>
+            <button class="preset-btn" type="button" data-cmd="TTL user:1">TTL user:1</button>
+          </div>
+          <div class="console-out" id="cmd-out">Ready.</div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title">Last Benchmark Run</div>
+            <div class="panel-meta" id="bench-status">16 clients · 10k ops</div>
+          </div>
+          <div class="bench-rows">
+            <div class="bench-item"><span>Throughput</span><span id="b-ops">—</span></div>
+            <div class="bench-item"><span>Elapsed</span><span id="b-dur">—</span></div>
+            <div class="bench-item"><span>p50 Latency</span><span id="b-p50">—</span></div>
+            <div class="bench-item"><span>p95 Latency</span><span id="b-p95">—</span></div>
+            <div class="bench-item"><span>p99 Latency</span><span id="b-p99">—</span></div>
+            <div class="bench-item"><span>Errors</span><span id="b-err">—</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live Key Inspector -->
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <span class="panel-title">Live Key Inspector</span>
+          <span class="panel-meta" id="keys-count" style="margin-left:8px;">0 keys</span>
+        </div>
+        <div class="table-tools">
+          <input id="key-filter" type="text" placeholder="Filter keys..." />
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Key</th>
+              <th>Value</th>
+              <th class="num">TTL</th>
+              <th class="num">Action</th>
+            </tr>
+          </thead>
+          <tbody id="keys-tbody">
+            <tr><td colspan="4" class="empty-row">No keys stored yet — run a command or start the 10k stress test.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const els = {
+      dot: document.getElementById("conn-dot"),
+      label: document.getElementById("conn-label"),
+      compactBtn: document.getElementById("compact-btn"),
+      benchBtn: document.getElementById("bench-btn"),
+      ops: document.getElementById("kpi-ops"),
+      peak: document.getElementById("kpi-peak"),
+      hitrate: document.getElementById("kpi-hitrate"),
+      hits: document.getElementById("kpi-hits"),
+      misses: document.getElementById("kpi-misses"),
+      keys: document.getElementById("kpi-keys"),
+      max: document.getElementById("kpi-max"),
+      evict: document.getElementById("kpi-evict"),
+      p99: document.getElementById("kpi-p99"),
+      avg: document.getElementById("kpi-avg"),
+      aof: document.getElementById("kpi-aof"),
+      writes: document.getElementById("kpi-writes"),
+      exp: document.getElementById("kpi-exp"),
+      chart: document.getElementById("ops-chart"),
+      chartMeta: document.getElementById("chart-meta"),
+      cmdMix: document.getElementById("cmd-mix"),
+      cmdForm: document.getElementById("cmd-form"),
+      cmdInput: document.getElementById("cmd-input"),
+      cmdOut: document.getElementById("cmd-out"),
+      benchStatus: document.getElementById("bench-status"),
+      bOps: document.getElementById("b-ops"),
+      bDur: document.getElementById("b-dur"),
+      bP50: document.getElementById("b-p50"),
+      bP95: document.getElementById("b-p95"),
+      bP99: document.getElementById("b-p99"),
+      bErr: document.getElementById("b-err"),
+      keyFilter: document.getElementById("key-filter"),
+      keysCount: document.getElementById("keys-count"),
+      keysTbody: document.getElementById("keys-tbody")
+    };
+
+    let latestKeys = [];
+
+    function fmtNum(n) {
+      return Number(n || 0).toLocaleString();
+    }
+
+    function fmtBytes(bytes) {
+      if (!bytes || bytes <= 0) return "0 B";
+      if (bytes < 1024) return bytes + " B";
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+      return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+    }
+
+    function fmtUptime(sec) {
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return m > 0 ? m + "m " + s + "s" : s + "s";
+    }
+
+    function renderMetrics(tcpAddr, m) {
+      els.dot.className = "dot live";
+      els.label.textContent = "Live · " + tcpAddr + " · up " + fmtUptime(m.uptime_seconds);
+
+      els.ops.textContent = fmtNum(m.current_ops_per_sec);
+      els.peak.textContent = fmtNum(m.peak_ops_per_sec);
+      els.hitrate.textContent = m.hit_rate_pct.toFixed(1);
+      els.hits.textContent = fmtNum(m.store.hits);
+      els.misses.textContent = fmtNum(m.store.misses);
+      els.keys.textContent = fmtNum(m.store.key_count);
+      els.max.textContent = m.store.max_keys > 0 ? " / " + fmtNum(m.store.max_keys) : "";
+      els.evict.textContent = fmtNum(m.store.evictions);
+      els.p99.textContent = m.current_p99_latency_ms.toFixed(2);
+      els.avg.textContent = m.current_avg_latency_ms.toFixed(2);
+      els.writes.textContent = fmtNum(m.store.writes);
+      els.exp.textContent = fmtNum(m.store.expirations);
+
+      if (m.aof_enabled) {
+        els.aof.textContent = fmtBytes(m.aof_bytes);
+        els.compactBtn.disabled = false;
+      } else {
+        els.aof.textContent = "Off";
+        els.compactBtn.disabled = true;
+      }
+
+      renderChart(m.series || []);
+      renderCommandMix(m.command_counts || {});
+    }
+
+    function renderChart(series) {
+      const svg = els.chart;
+      const W = 760, H = 200;
+      const padL = 52, padR = 12, padT = 14, padB = 26;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+
+      while (svg.firstChild) svg.removeChild(svg.firstChild);
+      const ns = "http://www.w3.org/2000/svg";
+
+      const maxOps = Math.max(10, ...series.map(p => p.ops_per_sec));
+      const ticks = 4;
+      for (let i = 0; i <= ticks; i++) {
+        const y = padT + (plotH * i) / ticks;
+        const val = Math.round(maxOps * (1 - i / ticks));
+
+        const line = document.createElementNS(ns, "line");
+        line.setAttribute("x1", padL);
+        line.setAttribute("x2", W - padR);
+        line.setAttribute("y1", y);
+        line.setAttribute("y2", y);
+        line.setAttribute("stroke", "#eceff3");
+        line.setAttribute("stroke-width", "1");
+        svg.appendChild(line);
+
+        const label = document.createElementNS(ns, "text");
+        label.setAttribute("x", padL - 8);
+        label.setAttribute("y", y + 4);
+        label.setAttribute("text-anchor", "end");
+        label.setAttribute("font-size", "11");
+        label.setAttribute("font-family", "var(--mono)");
+        label.setAttribute("fill", "#667085");
+        label.textContent = val >= 1000 ? (val / 1000).toFixed(1) + "k" : String(val);
+        svg.appendChild(label);
+      }
+
+      if (series.length === 0) {
+        els.chartMeta.textContent = "Waiting for first 1s sample...";
+        return;
+      }
+
+      const last = series[series.length - 1];
+      els.chartMeta.textContent = "Latest: " + fmtNum(last.ops_per_sec) + " ops/s · p99 " + last.p99_latency_ms.toFixed(2) + " ms";
+
+      const points = series.map((pt, idx) => {
+        const x = series.length === 1 ? padL + plotW / 2 : padL + (idx / (series.length - 1)) * plotW;
+        const y = padT + plotH - (pt.ops_per_sec / maxOps) * plotH;
+        return { x, y, pt };
+      });
+
+      const poly = document.createElementNS(ns, "polyline");
+      poly.setAttribute("fill", "none");
+      poly.setAttribute("stroke", "#dc2626");
+      poly.setAttribute("stroke-width", "2");
+      poly.setAttribute("stroke-linejoin", "round");
+      poly.setAttribute("points", points.map(p => p.x.toFixed(1) + "," + p.y.toFixed(1)).join(" "));
+      svg.appendChild(poly);
+
+      // X-axis start and end timestamps
+      const tStart = document.createElementNS(ns, "text");
+      tStart.setAttribute("x", padL);
+      tStart.setAttribute("y", H - 6);
+      tStart.setAttribute("font-size", "11");
+      tStart.setAttribute("font-family", "var(--mono)");
+      tStart.setAttribute("fill", "#667085");
+      tStart.textContent = series[0].time;
+      svg.appendChild(tStart);
+
+      if (series.length > 1) {
+        const tEnd = document.createElementNS(ns, "text");
+        tEnd.setAttribute("x", W - padR);
+        tEnd.setAttribute("y", H - 6);
+        tEnd.setAttribute("text-anchor", "end");
+        tEnd.setAttribute("font-size", "11");
+        tEnd.setAttribute("font-family", "var(--mono)");
+        tEnd.setAttribute("fill", "#667085");
+        tEnd.textContent = last.time;
+        svg.appendChild(tEnd);
+      }
+    }
+
+    function renderCommandMix(counts) {
+      while (els.cmdMix.firstChild) els.cmdMix.removeChild(els.cmdMix.firstChild);
+      const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+      if (entries.length === 0) {
+        const empty = document.createElement("span");
+        empty.className = "panel-meta";
+        empty.textContent = "No commands executed yet.";
+        els.cmdMix.appendChild(empty);
+        return;
+      }
+      for (const [cmd, n] of entries.slice(0, 8)) {
+        const chip = document.createElement("span");
+        chip.className = "mix-chip";
+        chip.textContent = cmd + ": " + fmtNum(n);
+        els.cmdMix.appendChild(chip);
+      }
+    }
+
+    function renderKeysTable() {
+      const filter = els.keyFilter.value.trim().toLowerCase();
+      const visible = filter
+        ? latestKeys.filter(k => k.key.toLowerCase().includes(filter))
+        : latestKeys;
+
+      els.keysCount.textContent = visible.length + (latestKeys.length === 100 ? "+ keys shown" : " keys");
+
+      while (els.keysTbody.firstChild) els.keysTbody.removeChild(els.keysTbody.firstChild);
+      if (visible.length === 0) {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+        td.colSpan = 4;
+        td.className = "empty-row";
+        td.textContent = filter ? "No keys match filter." : "No keys stored yet — run a command or start the 10k stress test.";
+        tr.appendChild(td);
+        els.keysTbody.appendChild(tr);
+        return;
+      }
+
+      for (const item of visible) {
+        const tr = document.createElement("tr");
+
+        const tdKey = document.createElement("td");
+        tdKey.textContent = item.key;
+
+        const tdVal = document.createElement("td");
+        tdVal.className = "val-cell";
+        tdVal.textContent = item.value;
+
+        const tdTTL = document.createElement("td");
+        tdTTL.className = "num";
+        tdTTL.textContent = item.ttl_seconds < 0 ? "persistent" : item.ttl_seconds + "s";
+
+        const tdAct = document.createElement("td");
+        tdAct.className = "num";
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "del-btn";
+        btn.textContent = "Del";
+        btn.addEventListener("click", () => runCommand("DEL " + JSON.stringify(item.key)));
+        tdAct.appendChild(btn);
+
+        tr.append(tdKey, tdVal, tdTTL, tdAct);
+        els.keysTbody.appendChild(tr);
+      }
+    }
+
+    async function runCommand(cmdText) {
+      const trimmed = cmdText.trim();
+      if (!trimmed) return;
+      try {
+        const res = await fetch("/api/command", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ command: trimmed })
+        });
+        const data = await res.json();
+        els.cmdOut.textContent = res.ok ? data.output : ("Error: " + (data.error || "request failed"));
+        els.cmdOut.style.color = data.ok === false || !res.ok ? "var(--accent)" : "var(--text)";
+      } catch (err) {
+        els.cmdOut.textContent = "Network error: " + err.message;
+        els.cmdOut.style.color = "var(--accent)";
+      }
+    }
+
+    els.cmdForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      runCommand(els.cmdInput.value);
+    });
+
+    document.querySelectorAll(".preset-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        els.cmdInput.value = btn.dataset.cmd;
+        runCommand(btn.dataset.cmd);
+      });
+    });
+
+    els.keyFilter.addEventListener("input", renderKeysTable);
+
+    els.benchBtn.addEventListener("click", async () => {
+      els.benchBtn.disabled = true;
+      els.benchBtn.textContent = "Running 10k ops...";
+      els.benchStatus.textContent = "Executing against TCP server...";
+      try {
+        const res = await fetch("/api/bench", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ clients: 16, requests: 10000, read_ratio: 0.75, key_space: 500, value_size: 64 })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          els.benchStatus.textContent = data.error || "Failed";
+          return;
+        }
+        els.bOps.textContent = fmtNum(Math.round(data.ops_per_sec)) + " ops/s";
+        els.bDur.textContent = data.duration_ms.toFixed(1) + " ms";
+        els.bP50.textContent = data.p50_latency_ms.toFixed(3) + " ms";
+        els.bP95.textContent = data.p95_latency_ms.toFixed(3) + " ms";
+        els.bP99.textContent = data.p99_latency_ms.toFixed(3) + " ms";
+        els.bErr.textContent = String(data.errors);
+        els.benchStatus.textContent = fmtNum(data.succeeded) + " ok · just now";
+      } catch (err) {
+        els.benchStatus.textContent = "Error: " + err.message;
+      } finally {
+        els.benchBtn.disabled = false;
+        els.benchBtn.textContent = "Run 10k Stress Test";
+      }
+    });
+
+    els.compactBtn.addEventListener("click", async () => {
+      els.compactBtn.disabled = true;
+      try {
+        const res = await fetch("/api/compact", { method: "POST" });
+        const data = await res.json();
+        els.cmdOut.textContent = res.ok
+          ? "Compacted AOF log to " + fmtBytes(data.aof_bytes)
+          : ("Compact failed: " + (data.error || "unknown error"));
+      } finally {
+        els.compactBtn.disabled = false;
+      }
+    });
+
+    function connectStream() {
+      const es = new EventSource("/api/stream");
+      es.onmessage = (evt) => {
+        const payload = JSON.parse(evt.data);
+        renderMetrics(payload.tcp_addr || ":6379", payload.metrics);
+        latestKeys = payload.keys || [];
+        renderKeysTable();
+      };
+      es.onerror = () => {
+        els.dot.className = "dot err";
+        els.label.textContent = "Reconnecting...";
+      };
+    }
+
+    connectStream();
+  </script>
+</body>
+</html>
