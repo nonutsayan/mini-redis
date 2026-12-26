@@ -1,5 +1,8 @@
 # Mini-Redis + Live Observability Dashboard
 
+[![CI](https://github.com/nonutsayan/mini-redis/actions/workflows/ci.yml/badge.svg)](https://github.com/nonutsayan/mini-redis/actions/workflows/ci.yml)
+![Go](https://img.shields.io/badge/Go-1.24%2B-00ADD8?logo=go&logoColor=white)
+
 A concurrent, Redis-compatible **in-memory key-value database engine** built from scratch in Go, featuring `O(1)` LRU eviction with a live doubly-linked-list visualizer, passive & active TTL expiration, RESP2 TCP protocol parsing, crash-safe AOF persistence with compaction, **Leader–Follower TCP replication (`PSYNC` full/partial resync + read-only replica)**, a multi-client benchmark suite, and a real-time observability web dashboard.
 
 * **Live Observability Dashboard:** https://mini-redis-production.up.railway.app
@@ -155,6 +158,7 @@ Deployed live on **Railway** at **https://mini-redis-production.up.railway.app**
 
 ```text
 mini-redis/
+├── .github/workflows/ci.yml  # GitHub Actions: go vet, -race tests & build
 ├── Dockerfile                # Multi-stage static Alpine container for cloud hosting
 ├── railway.toml              # Railway Dockerfile & /healthz deploy config
 ├── docs/
