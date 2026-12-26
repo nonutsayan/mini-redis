@@ -1,6 +1,6 @@
 # Mini-Redis + Live Observability Dashboard
 
-A concurrent, Redis-compatible **in-memory key-value database engine** built from scratch in Go, featuring `O(1)` LRU eviction, passive & active TTL expiration, RESP2 TCP protocol parsing, crash-safe Append-Only File (AOF) persistence with compaction, a multi-client benchmark suite, and a real-time observability web dashboard.
+A concurrent, Redis-compatible **in-memory key-value database engine** built from scratch in Go, featuring `O(1)` LRU eviction with a live doubly-linked-list visualizer, passive & active TTL expiration, RESP2 TCP protocol parsing, crash-safe AOF persistence with compaction, **Leader–Follower TCP replication (`PSYNC` full/partial resync + read-only replica)**, a multi-client benchmark suite, and a real-time observability web dashboard.
 
 * **Live Observability Dashboard:** https://mini-redis-production.up.railway.app
 * **Live E-Commerce Cache & Rate-Limiter Demo:** https://mini-redis-production.up.railway.app/demo.html
@@ -30,8 +30,10 @@ flowchart LR
         TTL["TTL Sweeper (Passive + Active)"]
     end
 
-    subgraph StorageObs["4. Durability & Telemetry"]
+    subgraph StorageObs["4. Durability, Replication & Telemetry"]
         AOF["AOF Persistence (appendonly.aof)"]
+        Repl["Replication Broadcaster (PSYNC)"]
+        Replica["Read-Only Replica Node (:6380)"]
         Metrics["Metrics Collector (60s Ring Buffer)"]
     end
 
@@ -51,10 +53,13 @@ flowchart LR
 
     Router -->|"Log writes"| AOF
     AOF -.->|"Startup replay"| Store
+    Router -->|"Stream mutations"| Repl
+    Repl -->|"FULLRESYNC / CONTINUE"| Replica
 
     Router -->|"Record cmd & latency"| Metrics
     Metrics -->|"1s SSE stream"| HTTP
-    Store -->|"Live keys"| HTTP
+    Store -->|"Live keys & LRU order"| HTTP
+    Replica -->|"Cluster offset & lag"| HTTP
     HTTP <-->|"REST + SSE"| UI
     UI -.->|"Trigger 10k benchmark"| Bench
 ```
@@ -67,7 +72,8 @@ flowchart LR
 * **Dual TTL Expiration (`internal/store`)**: Expired keys are cleaned lazily on access (*passive*) and sampled periodically by a background worker (*active*), with deterministic clock injection for race-free unit tests.
 * **RESP2 Wire Protocol + Concurrent TCP (`internal/resp`, `internal/server`)**: Parses standard RESP2 arrays (`*3\r\n$3\r\nSET...`) as well as quoted inline commands, allowing both custom Go clients and standard `redis-cli` to connect concurrently.
 * **Crash Recovery & Compaction (`internal/aof`)**: Logs mutating commands using absolute expiration timestamps (`PXAT` / `PEXPIREAT`) so TTLs stay accurate across restarts and expired keys are never resurrected. Supports atomic AOF file compaction (`Compact`).
-* **Real-Time Telemetry & Embedded UI (`internal/metrics`, `internal/web`)**: Captures rolling 60-second throughput and `p99` latency snapshots, streams live updates via Server-Sent Events (`/api/stream`), inspects/deletes keys, executes commands, compacts the AOF log, and launches live TCP stress tests from the browser.
+* **Leader–Follower TCP Replication (`internal/replication`)**: Streams live Primary mutations to a companion Read-Only Replica (`:6380`) using a `PSYNC` handshake supporting both full snapshots (`+FULLRESYNC`) and backlog-based partial catch-up (`+CONTINUE`). Supports pausing/resuming sync from the dashboard and enforces `READONLY` protection against client writes on the replica.
+* **Live `O(1)` LRU Visualizer + Real-Time Telemetry (`internal/store`, `internal/metrics`, `internal/web`)**: Displays the doubly linked list (`#1 MRU → ... → EVICT NEXT`) live in the browser—clicking any key runs `GET` and promotes it in real time—alongside 60s rolling throughput/`p99` charts, key inspector, AOF compaction, and one-click stress testing.
 
 ---
 
@@ -141,7 +147,7 @@ Deployed live on **Railway** at **https://mini-redis-production.up.railway.app**
 
 ## Supported Commands
 
-`PING` · `SET key value [EX sec | PXAT unixMs]` · `GET key` · `DEL key [...]` · `EXISTS key [...]` · `EXPIRE key sec` · `PEXPIREAT key unixMs` · `PERSIST key` · `TTL key` · `INCR key` · `INCRBY key delta` · `DBSIZE` · `KEYS [pattern]` · `INFO` · `COMMAND` · `QUIT`
+`PING` · `SET key value [EX sec | PXAT unixMs]` · `GET key` · `DEL key [...]` · `EXISTS key [...]` · `EXPIRE key sec` · `PEXPIREAT key unixMs` · `PERSIST key` · `TTL key` · `INCR key` · `INCRBY key delta` · `DBSIZE` · `KEYS [pattern]` · `INFO` · `FLUSHDB` · `PSYNC <offset>` · `COMMAND` · `QUIT`
 
 ---
 
@@ -164,6 +170,7 @@ mini-redis/
     ├── resp/                 # RESP2 & quoted-inline command parser/serializer
     ├── server/               # Command router + concurrent TCP server
     ├── aof/                  # Append-only disk logger, startup replay, compaction
+    ├── replication/          # TCP PSYNC broadcaster, backlog & read-replica follower
     ├── bench/                # Reusable multi-client benchmark runner + percentiles
     ├── metrics/              # 60-second rolling throughput & p99 latency collector
     └── web/                  # Embedded dashboard, business demo UI, REST & SSE API

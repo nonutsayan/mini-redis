@@ -65,6 +65,28 @@ func (l *lruTracker) len() int {
 	return len(l.nodes)
 }
 
+// keys returns tracked keys ordered from most recently used (index 0) to least recently used.
+func (l *lruTracker) keys(limit int) []string {
+	total := len(l.nodes)
+	if limit > 0 && limit < total {
+		total = limit
+	}
+	res := make([]string, 0, total)
+	for cur := l.head.next; cur != l.tail; cur = cur.next {
+		if limit > 0 && len(res) >= limit {
+			break
+		}
+		res = append(res, cur.key)
+	}
+	return res
+}
+
+func (l *lruTracker) clear() {
+	l.head.next = l.tail
+	l.tail.prev = l.head
+	l.nodes = make(map[string]*lruNode)
+}
+
 func (l *lruTracker) moveToFront(node *lruNode) {
 	l.unlink(node)
 	l.insertAfterHead(node)

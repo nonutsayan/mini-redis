@@ -227,3 +227,29 @@ func TestConcurrentAccess(t *testing.T) {
 		t.Fatalf("expected KeyCount <= 50, got %d", stats.KeyCount)
 	}
 }
+
+func TestLRUKeysOrderAndFlush(t *testing.T) {
+	s, _ := newTestStore(Config{MaxKeys: 5})
+	defer s.Close()
+
+	_ = s.Set("k1", "1", 0)
+	_ = s.Set("k2", "2", 0)
+	_ = s.Set("k3", "3", 0)
+	// Touch k1 so MRU->LRU order becomes k1, k3, k2.
+	_, _ = s.Get("k1")
+
+	lru := s.LRUKeys(0)
+	if len(lru) != 3 || lru[0].Key != "k1" || lru[1].Key != "k3" || lru[2].Key != "k2" {
+		t.Fatalf("unexpected LRU order: %+v", lru)
+	}
+
+	top2 := s.LRUKeys(2)
+	if len(top2) != 2 || top2[0].Key != "k1" || top2[1].Key != "k3" {
+		t.Fatalf("unexpected limited LRU order: %+v", top2)
+	}
+
+	s.Flush()
+	if s.Stats().KeyCount != 0 || len(s.LRUKeys(0)) != 0 {
+		t.Fatalf("expected empty store after Flush")
+	}
+}

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bufio"
 	"context"
 	"embed"
 	"encoding/json"
@@ -19,6 +20,7 @@ import (
 	"mini-redis/internal/aof"
 	"mini-redis/internal/bench"
 	"mini-redis/internal/metrics"
+	"mini-redis/internal/replication"
 	"mini-redis/internal/resp"
 	"mini-redis/internal/server"
 	"mini-redis/internal/store"
@@ -29,13 +31,26 @@ var staticFS embed.FS
 
 // Config wires all Mini-Redis subsystems into the HTTP observability server.
 type Config struct {
-	Addr    string
-	TCPAddr string
-	Store   *store.Store
-	Router  *server.Router
-	Metrics *metrics.Collector
-	AOF     *aof.Logger
-	AOFPath string
+	Addr        string
+	TCPAddr     string
+	ReplicaAddr string
+	Store       *store.Store
+	Router      *server.Router
+	Metrics     *metrics.Collector
+	AOF         *aof.Logger
+	AOFPath     string
+	Broadcaster *replication.Broadcaster
+	Follower    *replication.Follower
+}
+
+// ClusterStatus summarizes live Primary -> Replica TCP replication state.
+type ClusterStatus struct {
+	Enabled           bool                `json:"enabled"`
+	PrimaryAddr       string              `json:"primary_addr"`
+	PrimaryOffset     uint64              `json:"primary_offset"`
+	PrimaryKeys       int                 `json:"primary_keys"`
+	ConnectedReplicas int                 `json:"connected_replicas"`
+	Replica           *replication.Status `json:"replica,omitempty"`
 }
 
 // Server serves the embedded observability dashboard, REST endpoints, and live SSE stream.
@@ -66,6 +81,11 @@ func NewServer(cfg Config) (*Server, error) {
 	mux.HandleFunc("/api/compact", s.handleCompact)
 	mux.HandleFunc("/api/demo/product", s.handleDemoProduct)
 	mux.HandleFunc("/api/demo/ratelimit", s.handleDemoRateLimit)
+	mux.HandleFunc("/api/demo/traffic", s.handleDemoTraffic)
+	mux.HandleFunc("/api/cluster", s.handleCluster)
+	mux.HandleFunc("/api/cluster/pause", s.handleClusterPause)
+	mux.HandleFunc("/api/cluster/resume", s.handleClusterResume)
+	mux.HandleFunc("/api/cluster/replica-command", s.handleReplicaCommand)
 
 	s.httpServer = &http.Server{
 		Addr:              cfg.Addr,
@@ -272,6 +292,8 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 			"tcp_addr": s.cfg.TCPAddr,
 			"metrics":  s.currentSnapshot(),
 			"keys":     s.filteredKeys("", 100),
+			"lru_keys": s.cfg.Store.LRUKeys(12),
+			"cluster":  s.clusterStatus(),
 		}
 		data, err := json.Marshal(payload)
 		if err != nil {
@@ -474,10 +496,153 @@ func dialableAddr(listenAddr string) string {
 	if err != nil {
 		return listenAddr
 	}
-	if host == "" || host == "0.0.0.0" || host == "::" {
+	if host == "" || host == "0.0.0.0" || host == "::" || host == "localhost" {
 		host = "127.0.0.1"
 	}
 	return net.JoinHostPort(host, port)
+}
+
+func (s *Server) clusterStatus() ClusterStatus {
+	st := ClusterStatus{
+		Enabled:     s.cfg.Follower != nil,
+		PrimaryAddr: s.cfg.TCPAddr,
+		PrimaryKeys: s.cfg.Store.Stats().KeyCount,
+	}
+	if s.cfg.Broadcaster != nil {
+		st.PrimaryOffset = s.cfg.Broadcaster.Offset()
+		st.ConnectedReplicas = s.cfg.Broadcaster.ConnectedReplicas()
+	}
+	if s.cfg.Follower != nil {
+		rep := s.cfg.Follower.Status()
+		st.Replica = &rep
+	}
+	return st
+}
+
+func (s *Server) handleCluster(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.clusterStatus())
+}
+
+func (s *Server) handleClusterPause(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if s.cfg.Follower == nil {
+		writeJSONError(w, http.StatusBadRequest, "replication is disabled")
+		return
+	}
+	s.cfg.Follower.Pause()
+	writeJSON(w, http.StatusOK, s.clusterStatus())
+}
+
+func (s *Server) handleClusterResume(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if s.cfg.Follower == nil {
+		writeJSONError(w, http.StatusBadRequest, "replication is disabled")
+		return
+	}
+	s.cfg.Follower.Resume()
+	// Wait briefly for TCP PSYNC catch-up before returning status to the UI.
+	deadline := time.Now().Add(400 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		st := s.cfg.Follower.Status()
+		if st.State == "ONLINE" && (s.cfg.Broadcaster == nil || st.Offset == s.cfg.Broadcaster.Offset()) {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	writeJSON(w, http.StatusOK, s.clusterStatus())
+}
+
+func (s *Server) handleReplicaCommand(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if s.cfg.Follower == nil || s.cfg.ReplicaAddr == "" {
+		writeJSONError(w, http.StatusBadRequest, "replica node is not running")
+		return
+	}
+
+	var req struct {
+		Command string `json:"command"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	args, err := resp.SplitArgs(strings.TrimSpace(req.Command))
+	if err != nil || len(args) == 0 {
+		writeJSONError(w, http.StatusBadRequest, "invalid command")
+		return
+	}
+
+	conn, err := net.DialTimeout("tcp", dialableAddr(s.cfg.ReplicaAddr), 2*time.Second)
+	if err != nil {
+		writeJSONError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+
+	bw := bufio.NewWriter(conn)
+	br := bufio.NewReader(conn)
+	if err := resp.StringArray(args).WriteTo(bw); err != nil {
+		writeJSONError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if err := bw.Flush(); err != nil {
+		writeJSONError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	reply, err := resp.ReadValue(br)
+	if err != nil {
+		writeJSONError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     reply.Kind != resp.KindError,
+		"output": formatRESPValue(reply),
+		"addr":   s.cfg.ReplicaAddr,
+	})
+}
+
+func (s *Server) handleDemoTraffic(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if !s.benchRunning.CompareAndSwap(false, true) {
+		writeJSONError(w, http.StatusConflict, "workload already running")
+		return
+	}
+	defer s.benchRunning.Store(false)
+
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	report, err := bench.Run(ctx, bench.Config{
+		Addr:      dialableAddr(s.cfg.TCPAddr),
+		Clients:   4,
+		Requests:  240,
+		ReadRatio: 0.65,
+		KeySpace:  14,
+		ValueSize: 18,
+	})
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, report)
 }
 
 func formatRESPValue(v resp.Value) string {

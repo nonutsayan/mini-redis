@@ -14,6 +14,7 @@ import (
 
 	"mini-redis/internal/aof"
 	"mini-redis/internal/metrics"
+	"mini-redis/internal/replication"
 	"mini-redis/internal/server"
 	"mini-redis/internal/store"
 )
@@ -24,6 +25,7 @@ func setupTestWeb(t *testing.T, withAOF bool) (*Server, *server.TCPServer, *stor
 	router := server.NewRouter(st)
 	collector := metrics.NewCollector()
 	router.SetCommandHook(collector.RecordCommand)
+	broadcaster := replication.NewBroadcaster(st)
 
 	var aofLog *aof.Logger
 	var aofPath string
@@ -34,23 +36,49 @@ func setupTestWeb(t *testing.T, withAOF bool) (*Server, *server.TCPServer, *stor
 		if err != nil {
 			t.Fatalf("aof.Open failed: %v", err)
 		}
-		router.SetWriteHook(func(args []string) { _ = aofLog.Append(args) })
 	}
+	router.SetWriteHook(func(args []string) {
+		if aofLog != nil {
+			_ = aofLog.Append(args)
+		}
+		broadcaster.OnWrite(args)
+	})
 
 	tcpSrv := server.NewTCPServer("127.0.0.1:0", router)
+	tcpSrv.SetStreamHandler("PSYNC", broadcaster.ServeReplica)
 	if err := tcpSrv.Listen(); err != nil {
 		t.Fatalf("tcpSrv.Listen failed: %v", err)
 	}
 	go func() { _ = tcpSrv.Serve() }()
 
+	replicaStore := store.New(store.Config{MaxKeys: 500, SweepInterval: time.Hour})
+	replicaRouter := server.NewRouter(replicaStore)
+	replicaRouter.SetReadOnly(true)
+	replicaTCP := server.NewTCPServer("127.0.0.1:0", replicaRouter)
+	if err := replicaTCP.Listen(); err != nil {
+		t.Fatalf("replicaTCP.Listen failed: %v", err)
+	}
+	go func() { _ = replicaTCP.Serve() }()
+
+	follower := replication.NewFollower(tcpSrv.Addr(), replicaTCP.Addr(), replicaStore)
+	follower.Start()
+	t.Cleanup(func() {
+		follower.Close()
+		_ = replicaTCP.Close()
+		replicaStore.Close()
+	})
+
 	webSrv, err := NewServer(Config{
-		Addr:    "127.0.0.1:0",
-		TCPAddr: tcpSrv.Addr(),
-		Store:   st,
-		Router:  router,
-		Metrics: collector,
-		AOF:     aofLog,
-		AOFPath: aofPath,
+		Addr:        "127.0.0.1:0",
+		TCPAddr:     tcpSrv.Addr(),
+		ReplicaAddr: replicaTCP.Addr(),
+		Store:       st,
+		Router:      router,
+		Metrics:     collector,
+		AOF:         aofLog,
+		AOFPath:     aofPath,
+		Broadcaster: broadcaster,
+		Follower:    follower,
 	})
 	if err != nil {
 		t.Fatalf("NewServer failed: %v", err)
@@ -208,5 +236,76 @@ func TestDashboardHealthAndBusinessDemo(t *testing.T) {
 		if i == 6 && rec.Code != http.StatusTooManyRequests {
 			t.Fatalf("request 6 expected 429 Too Many Requests, got %d", rec.Code)
 		}
+	}
+}
+
+func TestDashboardClusterPauseResumeReplicaReadAndTraffic(t *testing.T) {
+	webSrv, tcpSrv, st, collector, _ := setupTestWeb(t, false)
+	defer st.Close()
+	defer collector.Close()
+	defer tcpSrv.Close()
+
+	// Wait briefly for replica initial FULLRESYNC to come ONLINE.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if webSrv.cfg.Follower.Status().State == "ONLINE" {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	// Write a key on Primary via /api/command.
+	req := httptest.NewRequest(http.MethodPost, "/api/command", strings.NewReader(`{"command":"SET cluster:hero ok"}`))
+	rec := httptest.NewRecorder()
+	webSrv.httpServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("primary command failed: %d", rec.Code)
+	}
+
+	// Wait for replication to propagate to Replica and test /api/cluster/replica-command.
+	deadline = time.Now().Add(2 * time.Second)
+	var gotVal string
+	for time.Now().Before(deadline) {
+		req = httptest.NewRequest(http.MethodPost, "/api/cluster/replica-command", strings.NewReader(`{"command":"GET cluster:hero"}`))
+		rec = httptest.NewRecorder()
+		webSrv.httpServer.Handler.ServeHTTP(rec, req)
+		if rec.Code == http.StatusOK && strings.Contains(rec.Body.String(), `"ok"`) {
+			gotVal = rec.Body.String()
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if !strings.Contains(gotVal, `"ok"`) {
+		t.Fatalf("expected replica read to return 'ok', got %q", gotVal)
+	}
+
+	// Verify write to Replica is rejected with READONLY.
+	req = httptest.NewRequest(http.MethodPost, "/api/cluster/replica-command", strings.NewReader(`{"command":"SET bad 1"}`))
+	rec = httptest.NewRecorder()
+	webSrv.httpServer.Handler.ServeHTTP(rec, req)
+	if !strings.Contains(rec.Body.String(), "READONLY") {
+		t.Fatalf("expected READONLY rejection on replica write, got %s", rec.Body.String())
+	}
+
+	// Pause, run traffic burst, Resume, and verify parity!
+	req = httptest.NewRequest(http.MethodPost, "/api/cluster/pause", nil)
+	rec = httptest.NewRecorder()
+	webSrv.httpServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"PAUSED"`) {
+		t.Fatalf("expected PAUSED state, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/demo/traffic", nil)
+	rec = httptest.NewRecorder()
+	webSrv.httpServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"succeeded":240`) {
+		t.Fatalf("expected 240 traffic ops, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/cluster/resume", nil)
+	rec = httptest.NewRecorder()
+	webSrv.httpServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ONLINE"`) {
+		t.Fatalf("expected ONLINE after resume, got %d %s", rec.Code, rec.Body.String())
 	}
 }

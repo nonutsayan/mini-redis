@@ -326,21 +326,55 @@ func (s *Store) Keys() []KeyInfo {
 
 	result := make([]KeyInfo, 0, len(keys))
 	for _, k := range keys {
-		entry := s.data[k]
-		ttlSec := int64(-1)
-		var expiresAtMs int64
-		if !entry.ExpiresAt.IsZero() {
-			ttlSec = int64(entry.ExpiresAt.Sub(now).Seconds())
-			expiresAtMs = entry.ExpiresAt.UnixMilli()
-		}
-		result = append(result, KeyInfo{
-			Key:             k,
-			Value:           entry.Value,
-			TTLSeconds:      ttlSec,
-			ExpiresAtUnixMs: expiresAtMs,
-		})
+		result = append(result, buildKeyInfo(k, s.data[k], now))
 	}
 	return result
+}
+
+// LRUKeys returns up to limit live keys ordered from Most Recently Used (index 0) to Least Recently Used.
+// If limit <= 0, all live keys are returned in eviction order.
+func (s *Store) LRUKeys(limit int) []KeyInfo {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	now := s.now()
+	ordered := s.lru.keys(0)
+	result := make([]KeyInfo, 0, len(ordered))
+	for _, k := range ordered {
+		entry, ok := s.getLiveLocked(k, now)
+		if !ok {
+			continue
+		}
+		result = append(result, buildKeyInfo(k, entry, now))
+		if limit > 0 && len(result) >= limit {
+			break
+		}
+	}
+	return result
+}
+
+// Flush removes all keys from the store and resets the LRU tracker.
+func (s *Store) Flush() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.data = make(map[string]Entry)
+	s.lru.clear()
+}
+
+func buildKeyInfo(key string, entry Entry, now time.Time) KeyInfo {
+	ttlSec := int64(-1)
+	var expiresAtMs int64
+	if !entry.ExpiresAt.IsZero() {
+		ttlSec = int64(entry.ExpiresAt.Sub(now).Seconds())
+		expiresAtMs = entry.ExpiresAt.UnixMilli()
+	}
+	return KeyInfo{
+		Key:             key,
+		Value:           entry.Value,
+		TTLSeconds:      ttlSec,
+		ExpiresAtUnixMs: expiresAtMs,
+	}
 }
 
 func (s *Store) setEntryLocked(key, value string, expiresAt, now time.Time) {

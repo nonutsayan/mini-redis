@@ -19,5 +19,5 @@ RUN chown -R appuser:appuser /app
 USER appuser
 EXPOSE 8080
 
-# Bind TCP internally on loopback and let cloud $PORT control the public HTTP dashboard.
-ENTRYPOINT ["/app/mini-redis", "-addr", "127.0.0.1:6379", "-max-keys", "500", "-aof", "/tmp/appendonly.aof"]
+# Bind Primary & Read-Replica TCP internally on loopback, seed demo keys if empty, and use cloud $PORT for HTTP.
+ENTRYPOINT ["/app/mini-redis", "-addr", "127.0.0.1:6379", "-replica-addr", "127.0.0.1:6380", "-max-keys", "500", "-aof", "/tmp/appendonly.aof", "-seed-demo"]

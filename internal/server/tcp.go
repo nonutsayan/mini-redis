@@ -5,31 +5,44 @@ import (
 	"errors"
 	"io"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 
 	"mini-redis/internal/resp"
 )
 
+// StreamHandler takes ownership of an accepted TCP connection for streaming commands (such as PSYNC).
+type StreamHandler func(conn net.Conn, reader *bufio.Reader, writer *bufio.Writer, args []string)
+
 // TCPServer accepts concurrent TCP client connections and dispatches commands via Router.
 type TCPServer struct {
 	addr   string
 	router *Router
 
-	mu     sync.Mutex
-	ln     net.Listener
-	conns  map[net.Conn]struct{}
-	wg     sync.WaitGroup
-	closed atomic.Bool
+	mu             sync.Mutex
+	ln             net.Listener
+	conns          map[net.Conn]struct{}
+	streamHandlers map[string]StreamHandler
+	wg             sync.WaitGroup
+	closed         atomic.Bool
 }
 
 // NewTCPServer configures a TCP server bound to addr using router.
 func NewTCPServer(addr string, router *Router) *TCPServer {
 	return &TCPServer{
-		addr:   addr,
-		router: router,
-		conns:  make(map[net.Conn]struct{}),
+		addr:           addr,
+		router:         router,
+		conns:          make(map[net.Conn]struct{}),
+		streamHandlers: make(map[string]StreamHandler),
 	}
+}
+
+// SetStreamHandler registers a long-lived streaming command handler (for example PSYNC).
+func (s *TCPServer) SetStreamHandler(cmd string, fn StreamHandler) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.streamHandlers[strings.ToUpper(cmd)] = fn
 }
 
 // Listen binds the TCP socket so Addr() is ready before Serve() begins accepting clients.
@@ -140,6 +153,16 @@ func (s *TCPServer) handleConn(conn net.Conn) {
 			_ = resp.Error(err.Error()).WriteTo(writer)
 			_ = writer.Flush()
 			return
+		}
+
+		if len(args) > 0 {
+			s.mu.Lock()
+			streamFn := s.streamHandlers[strings.ToUpper(args[0])]
+			s.mu.Unlock()
+			if streamFn != nil {
+				streamFn(conn, reader, writer, args)
+				return
+			}
 		}
 
 		res := s.router.Execute(args)

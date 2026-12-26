@@ -35,7 +35,7 @@
     .shell {
       max-width: 1380px;
       margin: 0 auto;
-      padding: 16px 20px 28px;
+      padding: 12px 18px 24px;
     }
 
     /* Top Bar */
@@ -44,9 +44,9 @@
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      padding-bottom: 14px;
-      margin-bottom: 16px;
+      gap: 10px;
+      padding-bottom: 10px;
+      margin-bottom: 12px;
       border-bottom: 1px solid var(--border);
     }
 
@@ -152,22 +152,22 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 8px;
-      margin-bottom: 16px;
+      margin-bottom: 12px;
     }
     .kpi-cell {
-      padding: 14px 16px;
+      padding: 10px 14px;
       border-right: 1px solid var(--border);
     }
     .kpi-cell:last-child { border-right: none; }
     .kpi-label {
-      font-size: 12px;
+      font-size: 11.5px;
       color: var(--muted);
-      margin-bottom: 6px;
+      margin-bottom: 3px;
     }
     .kpi-value {
       font-family: var(--mono);
       font-variant-numeric: tabular-nums;
-      font-size: 22px;
+      font-size: 20px;
       font-weight: 650;
       letter-spacing: -0.02em;
       color: var(--text);
@@ -186,19 +186,166 @@
       color: var(--muted);
     }
 
+    /* Hero Cluster + Live LRU Band */
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .cluster-flow {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .node-box {
+      flex: 1;
+      min-width: 0;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px 12px;
+      background: var(--surface-subtle);
+    }
+    .node-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 4px;
+    }
+    .node-title {
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .node-badge {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+    }
+    .node-badge.online { color: var(--ok); border-color: #a7f3d0; background: var(--ok-soft); }
+    .node-badge.paused { color: var(--accent); border-color: #fecaca; background: var(--accent-soft); }
+    .node-meta {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .sync-link {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    .sync-arrow {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--ok);
+    }
+    .sync-arrow.paused { color: var(--accent); }
+
+    .cluster-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    .cluster-controls button {
+      font-size: 12px;
+      padding: 5px 10px;
+    }
+    .replica-out {
+      padding: 6px 9px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--surface-subtle);
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .lru-tape {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      min-height: 58px;
+      align-content: flex-start;
+    }
+    .lru-chip {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: flex-start;
+      padding: 5px 9px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--surface-subtle);
+      font-family: var(--mono);
+      font-size: 12px;
+      cursor: pointer;
+      max-width: 155px;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .lru-chip:hover {
+      border-color: var(--text);
+      background: var(--surface);
+    }
+    .lru-chip.mru {
+      border-color: #6ee7b7;
+      background: var(--ok-soft);
+    }
+    .lru-chip.evict {
+      border-color: #fca5a5;
+      background: var(--accent-soft);
+    }
+    .lru-tag {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      color: var(--muted);
+      margin-bottom: 1px;
+    }
+    .lru-chip.mru .lru-tag { color: var(--ok); }
+    .lru-chip.evict .lru-tag { color: var(--accent); }
+    .lru-key {
+      color: var(--text);
+      font-weight: 500;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 135px;
+    }
+    .lru-arrow {
+      color: #9ca3af;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+
     /* Main Workspace Grid */
     .main-grid {
       display: grid;
-      grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr);
-      gap: 16px;
-      margin-bottom: 16px;
+      grid-template-columns: minmax(0, 1.85fr) minmax(290px, 1fr);
+      gap: 12px;
+      margin-bottom: 12px;
     }
 
     .panel {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 14px 16px;
+      padding: 12px 14px;
       min-width: 0;
     }
 
@@ -223,7 +370,7 @@
     /* Chart */
     .chart-wrap {
       width: 100%;
-      height: 210px;
+      height: 175px;
     }
     svg.chart {
       width: 100%;
@@ -253,7 +400,7 @@
     .stack {
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 12px;
     }
 
     .console-form {
@@ -369,13 +516,16 @@
       padding: 20px;
     }
 
-    @media (max-width: 1024px) {
+    @media (max-width: 780px) {
       .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .kpi-cell { border-bottom: 1px solid var(--border); }
+      .hero-grid { grid-template-columns: 1fr; }
       .main-grid { grid-template-columns: 1fr; }
     }
     @media (max-width: 560px) {
       .kpi-grid { grid-template-columns: 1fr; }
+      .cluster-flow { flex-direction: column; align-items: stretch; }
+      .sync-link { flex-direction: row; justify-content: center; }
       .bench-rows { grid-template-columns: 1fr; }
     }
   </style>
@@ -405,6 +555,7 @@
           <a class="nav-tab active" href="/">Dashboard</a>
           <a class="nav-tab" href="/demo.html">Business Demo</a>
         </nav>
+        <button id="traffic-btn" type="button" title="Run a short live mixed workload">Simulate Traffic</button>
         <button id="compact-btn" type="button" title="Rewrite AOF file with only live keys">Compact AOF</button>
         <button id="bench-btn" class="primary" type="button">Run 10k Stress Test</button>
       </div>
@@ -436,6 +587,52 @@
         <div class="kpi-label">AOF Disk Log</div>
         <div class="kpi-value"><span id="kpi-aof">—</span></div>
         <div class="kpi-sub"><span id="kpi-writes">0</span> writes · <span id="kpi-exp">0</span> expired</div>
+      </div>
+    </section>
+
+    <!-- Hero Band: Leader-Follower TCP Replication + Live O(1) LRU Doubly-Linked-List -->
+    <section class="hero-grid" aria-label="Cluster replication and LRU internals">
+      <div class="panel">
+        <div class="panel-head">
+          <div class="panel-title">Primary → Read-Replica Cluster (TCP PSYNC)</div>
+          <div class="panel-meta" id="cluster-meta">Checking topology...</div>
+        </div>
+        <div class="cluster-flow">
+          <div class="node-box">
+            <div class="node-head">
+              <span class="node-title">Primary</span>
+              <span class="node-badge online" id="pri-addr">:6379</span>
+            </div>
+            <div class="node-meta"><span id="pri-keys">0</span> keys · offset <span id="pri-off">0</span></div>
+          </div>
+          <div class="sync-link">
+            <span>PSYNC</span>
+            <span class="sync-arrow" id="sync-arrow">→</span>
+          </div>
+          <div class="node-box">
+            <div class="node-head">
+              <span class="node-title">Read Replica</span>
+              <span class="node-badge" id="rep-state">—</span>
+            </div>
+            <div class="node-meta"><span id="rep-keys">0</span> keys · offset <span id="rep-off">0</span></div>
+          </div>
+        </div>
+        <div class="cluster-controls">
+          <button id="pause-rep-btn" type="button">Pause Replica</button>
+          <button id="read-rep-btn" type="button">Read From Replica</button>
+          <button id="ro-test-btn" type="button">Test Read-Only Guard</button>
+        </div>
+        <div class="replica-out" id="replica-out">Replica ready — writes on Primary stream automatically over TCP.</div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <div class="panel-title">Live O(1) LRU Doubly-Linked List</div>
+          <div class="panel-meta">Click any key to GET (promotes it to #1 MRU)</div>
+        </div>
+        <div class="lru-tape" id="lru-tape">
+          <span class="panel-meta">Cache empty — run a command or click Simulate Traffic.</span>
+        </div>
       </div>
     </section>
 
@@ -525,8 +722,22 @@
     const els = {
       dot: document.getElementById("conn-dot"),
       label: document.getElementById("conn-label"),
+      trafficBtn: document.getElementById("traffic-btn"),
       compactBtn: document.getElementById("compact-btn"),
       benchBtn: document.getElementById("bench-btn"),
+      clusterMeta: document.getElementById("cluster-meta"),
+      priAddr: document.getElementById("pri-addr"),
+      priKeys: document.getElementById("pri-keys"),
+      priOff: document.getElementById("pri-off"),
+      syncArrow: document.getElementById("sync-arrow"),
+      repState: document.getElementById("rep-state"),
+      repKeys: document.getElementById("rep-keys"),
+      repOff: document.getElementById("rep-off"),
+      pauseRepBtn: document.getElementById("pause-rep-btn"),
+      readRepBtn: document.getElementById("read-rep-btn"),
+      roTestBtn: document.getElementById("ro-test-btn"),
+      replicaOut: document.getElementById("replica-out"),
+      lruTape: document.getElementById("lru-tape"),
       ops: document.getElementById("kpi-ops"),
       peak: document.getElementById("kpi-peak"),
       hitrate: document.getElementById("kpi-hitrate"),
@@ -559,6 +770,7 @@
     };
 
     let latestKeys = [];
+    let latestCluster = null;
 
     function fmtNum(n) {
       return Number(n || 0).toLocaleString();
@@ -604,6 +816,79 @@
 
       renderChart(m.series || []);
       renderCommandMix(m.command_counts || {});
+    }
+
+    function renderCluster(c) {
+      latestCluster = c;
+      if (!c || !c.enabled || !c.replica) {
+        els.clusterMeta.textContent = "Standalone mode (replica disabled)";
+        els.repState.textContent = "OFF";
+        els.repState.className = "node-badge";
+        els.pauseRepBtn.disabled = true;
+        els.readRepBtn.disabled = true;
+        els.roTestBtn.disabled = true;
+        return;
+      }
+
+      const r = c.replica;
+      const inSync = r.state === "ONLINE" && r.offset === c.primary_offset;
+      els.priAddr.textContent = c.primary_addr || ":6379";
+      els.priKeys.textContent = fmtNum(c.primary_keys);
+      els.priOff.textContent = fmtNum(c.primary_offset);
+
+      els.repKeys.textContent = fmtNum(r.key_count);
+      els.repOff.textContent = fmtNum(r.offset);
+      els.repState.textContent = r.state;
+      els.repState.className = "node-badge " + (r.state === "ONLINE" ? "online" : "paused");
+      els.syncArrow.className = "sync-arrow" + (r.state === "ONLINE" ? "" : " paused");
+
+      const lag = Math.max(0, Number(c.primary_offset) - Number(r.offset));
+      els.clusterMeta.textContent = inSync
+        ? "Synced · 0 ops behind · " + fmtNum(r.commands_applied) + " applied"
+        : r.state + " · " + fmtNum(lag) + " ops behind";
+
+      els.pauseRepBtn.disabled = false;
+      els.readRepBtn.disabled = false;
+      els.roTestBtn.disabled = false;
+      els.pauseRepBtn.textContent = r.state === "PAUSED" ? "Resume (PSYNC)" : "Pause Replica";
+    }
+
+    function renderLRUTape(lruKeys) {
+      while (els.lruTape.firstChild) els.lruTape.removeChild(els.lruTape.firstChild);
+      if (!lruKeys || lruKeys.length === 0) {
+        const empty = document.createElement("span");
+        empty.className = "panel-meta";
+        empty.textContent = "Cache empty — run a command or click Simulate Traffic.";
+        els.lruTape.appendChild(empty);
+        return;
+      }
+
+      lruKeys.forEach((item, idx) => {
+        if (idx > 0) {
+          const arrow = document.createElement("span");
+          arrow.className = "lru-arrow";
+          arrow.textContent = "→";
+          els.lruTape.appendChild(arrow);
+        }
+        const chip = document.createElement("button");
+        chip.type = "button";
+        const isFirst = idx === 0;
+        const isLast = idx === lruKeys.length - 1 && lruKeys.length > 1;
+        chip.className = "lru-chip" + (isFirst ? " mru" : isLast ? " evict" : "");
+        chip.title = "Click to run GET " + item.key + " and promote to MRU";
+
+        const tag = document.createElement("span");
+        tag.className = "lru-tag";
+        tag.textContent = isFirst ? "#1 MRU" : isLast ? "EVICT NEXT" : "#" + (idx + 1);
+
+        const keyEl = document.createElement("span");
+        keyEl.className = "lru-key";
+        keyEl.textContent = item.key;
+
+        chip.append(tag, keyEl);
+        chip.addEventListener("click", () => runCommand("GET " + JSON.stringify(item.key)));
+        els.lruTape.appendChild(chip);
+      });
     }
 
     function renderChart(series) {
@@ -828,11 +1113,72 @@
       }
     });
 
+    els.trafficBtn.addEventListener("click", async () => {
+      els.trafficBtn.disabled = true;
+      els.trafficBtn.textContent = "Simulating...";
+      try {
+        const res = await fetch("/api/demo/traffic", { method: "POST" });
+        const data = await res.json();
+        els.cmdOut.textContent = res.ok
+          ? "Simulated " + fmtNum(data.succeeded) + " mixed ops @ " + fmtNum(Math.round(data.ops_per_sec)) + " ops/s"
+          : (data.error || "Traffic failed");
+      } finally {
+        els.trafficBtn.disabled = false;
+        els.trafficBtn.textContent = "Simulate Traffic";
+      }
+    });
+
+    els.pauseRepBtn.addEventListener("click", async () => {
+      const isPaused = latestCluster && latestCluster.replica && latestCluster.replica.state === "PAUSED";
+      const endpoint = isPaused ? "/api/cluster/resume" : "/api/cluster/pause";
+      els.pauseRepBtn.disabled = true;
+      try {
+        const res = await fetch(endpoint, { method: "POST" });
+        const data = await res.json();
+        if (res.ok) {
+          renderCluster(data);
+          els.replicaOut.textContent = isPaused
+            ? "Resumed via PSYNC -> synced at offset " + fmtNum(data.replica.offset)
+            : "Replica PAUSED — Primary writes now queue in PSYNC backlog until Resume.";
+          els.replicaOut.style.color = isPaused ? "var(--ok)" : "var(--accent)";
+        }
+      } finally {
+        els.pauseRepBtn.disabled = false;
+      }
+    });
+
+    async function runReplicaCommand(cmd) {
+      try {
+        const res = await fetch("/api/cluster/replica-command", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ command: cmd })
+        });
+        const data = await res.json();
+        els.replicaOut.textContent = "Replica (" + (data.addr || ":6380") + ") " + cmd + " -> " + (data.output || data.error);
+        els.replicaOut.style.color = data.ok ? "var(--ok)" : "var(--accent)";
+      } catch (err) {
+        els.replicaOut.textContent = "Replica error: " + err.message;
+        els.replicaOut.style.color = "var(--accent)";
+      }
+    }
+
+    els.readRepBtn.addEventListener("click", () => {
+      const sampleKey = latestKeys.length > 0 ? latestKeys[0].key : "visits";
+      runReplicaCommand("GET " + JSON.stringify(sampleKey));
+    });
+
+    els.roTestBtn.addEventListener("click", () => {
+      runReplicaCommand("SET readonly_test blocked");
+    });
+
     function connectStream() {
       const es = new EventSource("/api/stream");
       es.onmessage = (evt) => {
         const payload = JSON.parse(evt.data);
         renderMetrics(payload.tcp_addr || ":6379", payload.metrics);
+        renderCluster(payload.cluster);
+        renderLRUTape(payload.lru_keys || []);
         latestKeys = payload.keys || [];
         renderKeysTable();
       };

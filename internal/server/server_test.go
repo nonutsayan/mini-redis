@@ -177,3 +177,29 @@ func TestTCPServerInlineCommand(t *testing.T) {
 		t.Fatalf("expected 'mini redis', got %+v err=%v", v2, err)
 	}
 }
+
+func TestRouterReadOnlyAndFlushDB(t *testing.T) {
+	st := store.New(store.Config{SweepInterval: time.Hour})
+	defer st.Close()
+	_ = st.Set("k1", "v1", 0)
+
+	router := NewRouter(st)
+	router.SetReadOnly(true)
+
+	if res := router.Execute([]string{"GET", "k1"}); res.Reply.Kind != resp.KindBulkString || res.Reply.Str != "v1" {
+		t.Fatalf("expected GET allowed on read-only router, got %+v", res.Reply)
+	}
+	for _, cmd := range [][]string{{"SET", "k2", "v2"}, {"DEL", "k1"}, {"INCR", "n"}, {"FLUSHDB"}} {
+		if res := router.Execute(cmd); res.Reply.Kind != resp.KindError || !strings.Contains(res.Reply.Str, "READONLY") {
+			t.Fatalf("expected READONLY error for %v, got %+v", cmd, res.Reply)
+		}
+	}
+
+	router.SetReadOnly(false)
+	if res := router.Execute([]string{"FLUSHDB"}); res.Reply.Str != "OK" {
+		t.Fatalf("expected FLUSHDB OK, got %+v", res.Reply)
+	}
+	if st.Stats().KeyCount != 0 {
+		t.Fatalf("expected 0 keys after FLUSHDB")
+	}
+}

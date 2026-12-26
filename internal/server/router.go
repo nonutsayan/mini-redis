@@ -28,6 +28,7 @@ type commandHandler func(args []string) Result
 // Router validates and executes parsed commands against the underlying Store.
 type Router struct {
 	store     *store.Store
+	readOnly  bool
 	onWrite   WriteHook
 	onCommand CommandHook
 	handlers  map[string]commandHandler
@@ -37,24 +38,30 @@ type Router struct {
 func NewRouter(s *store.Store) *Router {
 	r := &Router{store: s}
 	r.handlers = map[string]commandHandler{
-		"PING":    r.handlePing,
-		"QUIT":    r.handleQuit,
-		"COMMAND": r.handleCommand,
-		"SET":     r.handleSet,
-		"GET":     r.handleGet,
-		"DEL":     r.handleDel,
-		"EXISTS":  r.handleExists,
+		"PING":      r.handlePing,
+		"QUIT":      r.handleQuit,
+		"COMMAND":   r.handleCommand,
+		"SET":       r.handleSet,
+		"GET":       r.handleGet,
+		"DEL":       r.handleDel,
+		"EXISTS":    r.handleExists,
 		"EXPIRE":    r.handleExpire,
 		"PEXPIREAT": r.handlePExpireAt,
 		"PERSIST":   r.handlePersist,
-		"TTL":     r.handleTTL,
-		"INCR":    r.handleIncr,
-		"INCRBY":  r.handleIncrBy,
-		"DBSIZE":  r.handleDBSize,
-		"KEYS":    r.handleKeys,
-		"INFO":    r.handleInfo,
+		"TTL":       r.handleTTL,
+		"INCR":      r.handleIncr,
+		"INCRBY":    r.handleIncrBy,
+		"DBSIZE":    r.handleDBSize,
+		"KEYS":      r.handleKeys,
+		"INFO":      r.handleInfo,
+		"FLUSHDB":   r.handleFlushDB,
 	}
 	return r
+}
+
+// SetReadOnly toggles read-only enforcement (used by read-replica nodes).
+func (r *Router) SetReadOnly(readOnly bool) {
+	r.readOnly = readOnly
 }
 
 // SetWriteHook registers a callback triggered on successful state mutations.
@@ -79,6 +86,8 @@ func (r *Router) Execute(args []string) Result {
 	var res Result
 	if !ok {
 		res = Result{Reply: resp.Error(fmt.Sprintf("unknown command '%s'", args[0]))}
+	} else if r.readOnly && isMutatingCommand(cmd) {
+		res = Result{Reply: resp.Error("READONLY You can't write against a read only replica.")}
 	} else {
 		res = handler(args)
 	}
@@ -92,6 +101,15 @@ func (r *Router) Execute(args []string) Result {
 func (r *Router) emitWrite(args []string) {
 	if r.onWrite != nil {
 		r.onWrite(args)
+	}
+}
+
+func isMutatingCommand(cmd string) bool {
+	switch cmd {
+	case "SET", "DEL", "EXPIRE", "PEXPIREAT", "PERSIST", "INCR", "INCRBY", "FLUSHDB":
+		return true
+	default:
+		return false
 	}
 }
 
@@ -306,4 +324,13 @@ func (r *Router) handleInfo(args []string) Result {
 		st.KeyCount, st.MaxKeys, st.Hits, st.Misses, st.Writes, st.Deletes, st.Evictions, st.Expirations,
 	)
 	return Result{Reply: resp.BulkString(info)}
+}
+
+func (r *Router) handleFlushDB(args []string) Result {
+	if len(args) != 1 {
+		return wrongArgs("flushdb")
+	}
+	r.store.Flush()
+	r.emitWrite(args)
+	return Result{Reply: resp.SimpleString("OK")}
 }
