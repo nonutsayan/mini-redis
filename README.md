@@ -2,6 +2,11 @@
 
 A concurrent, Redis-compatible **in-memory key-value database engine** built from scratch in Go, featuring `O(1)` LRU eviction, passive & active TTL expiration, RESP2 TCP protocol parsing, crash-safe Append-Only File (AOF) persistence with compaction, a multi-client benchmark suite, and a real-time observability web dashboard.
 
+* **Live Observability Dashboard:** https://mini-redis-production.up.railway.app
+* **Live E-Commerce Cache & Rate-Limiter Demo:** https://mini-redis-production.up.railway.app/demo.html
+
+![Mini-Redis Live Observability Dashboard](docs/dashboard.png)
+
 ---
 
 ## System Architecture
@@ -124,13 +129,13 @@ go test -v ./...
 
 ---
 
-## Deploy to a Live Public URL & Custom Domain
+## Deploy to a Live Public URL
 
-The project includes a multi-stage `Dockerfile`, `railway.toml`, `/healthz` probe, and `PORT` environment variable support so you can deploy straight to **Railway** (free tier, no credit card) or any container host:
+Deployed live on **Railway** at **https://mini-redis-production.up.railway.app**. The project includes a multi-stage `Dockerfile`, `railway.toml`, `/healthz` probe, and `PORT` environment variable support so you can deploy straight to **Railway** (free tier, no credit card) or any container host:
 
 1. Push this repository to **GitHub** (`https://github.com/nonutsayan/mini-redis`).
-2. On **Railway**, choose **New Project -> Deploy from GitHub repo** and generate a public domain (`*.up.railway.app`).
-3. **Connect `ayan-redis.is-a.dev`:** Add `ayan-redis.is-a.dev` as a Custom Domain in Railway, then submit a PR to [`is-a-dev/register`](https://github.com/is-a-dev/register) with your Railway `CNAME` and `_railway-verify` `TXT` records.
+2. On **Railway**, choose **New Project -> Deploy from GitHub repo** and click **Generate Domain** under **Settings -> Networking -> Public Networking**.
+3. *(Optional custom domain)* If you have a top-level custom domain (e.g., via the **GitHub Student Developer Pack**), add it under **+ Custom Domain** in Railway and configure its `CNAME` + `_railway-verify` `TXT` records at your DNS provider.
 
 ---
 
@@ -146,6 +151,8 @@ The project includes a multi-stage `Dockerfile`, `railway.toml`, `/healthz` prob
 mini-redis/
 ├── Dockerfile                # Multi-stage static Alpine container for cloud hosting
 ├── railway.toml              # Railway Dockerfile & /healthz deploy config
+├── docs/
+│   └── dashboard.png         # Live dashboard screenshot
 ├── cmd/
 │   ├── server/               # Main TCP + HTTP dashboard + AOF recovery binary
 │   ├── cli/                  # Interactive RESP2 terminal client
