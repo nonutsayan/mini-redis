@@ -16,56 +16,107 @@ A concurrent, Redis-compatible **in-memory key-value database engine** built fro
 
 ```mermaid
 flowchart LR
-    subgraph Clients["1. Clients & Load"]
-        CLI["CLI / App Clients"]
-        Bench["Load & Benchmark Generator"]
+    subgraph Clients["1. Clients & Workloads"]
+        CLI["CLI & E-Commerce Microservice"]
+        Bench["Concurrent Load Generator"]
     end
 
     subgraph Network["2. Network & Protocol Layer"]
         TCP["TCP Server (Goroutine per Conn)"]
-        Parser["RESP2 & Inline Parser"]
-        Router["Command Router"]
+        Parser["RESP2 & Quoted-Inline Parser"]
+        Router["Command Router (Read/Write Hooks)"]
     end
 
     subgraph Engine["3. Core In-Memory Engine"]
-        Store["Thread-Safe Store (Hash Map)"]
+        Store["Thread-Safe Store (RWMutex Hash Map)"]
         LRU["O(1) LRU Eviction (Doubly Linked List)"]
-        TTL["TTL Sweeper (Passive + Active)"]
+        TTL["TTL Sweeper (Passive + Active Ticker)"]
     end
 
     subgraph StorageObs["4. Durability, Replication & Telemetry"]
-        AOF["AOF Persistence (appendonly.aof)"]
-        Repl["Replication Broadcaster (PSYNC)"]
+        AOF["AOF Log & Atomic Compaction (appendonly.aof)"]
+        Repl["Replication Broadcaster (4096-Entry Backlog)"]
         Replica["Read-Only Replica Node (:6380)"]
         Metrics["Metrics Collector (60s Ring Buffer)"]
     end
 
-    subgraph Dashboard["5. Live Observability UI"]
-        HTTP["HTTP & SSE API Server"]
-        UI["Embedded Web Dashboard"]
+    subgraph Dashboard["5. Live Observability & Demo UI"]
+        HTTP["HTTP REST & 1s SSE Server"]
+        UI["Embedded Dashboard (/) & Demo (/demo.html)"]
     end
 
-    CLI -->|"TCP commands"| TCP
-    Bench -->|"Stress traffic"| TCP
+    CLI -->|"TCP RESP2 / Inline"| TCP
+    Bench -->|"Parallel load"| TCP
     TCP -->|"Byte stream"| Parser
     Parser -->|"Parsed args"| Router
 
     Router -->|"Execute"| Store
     Store <-->|"Promote / Evict"| LRU
-    TTL -->|"Expire keys"| Store
+    TTL -->|"Expire stale keys"| Store
 
     Router -->|"Log writes"| AOF
     AOF -.->|"Startup replay"| Store
-    Router -->|"Stream mutations"| Repl
-    Repl -->|"FULLRESYNC / CONTINUE"| Replica
+    Router -->|"Write hook"| Repl
+    Repl -->|"PSYNC FULLRESYNC / CONTINUE"| Replica
 
     Router -->|"Record cmd & latency"| Metrics
     Metrics -->|"1s SSE stream"| HTTP
     Store -->|"Live keys & LRU order"| HTTP
-    Replica -->|"Cluster offset & lag"| HTTP
+    Replica -->|"Offset, lag & state"| HTTP
     HTTP <-->|"REST + SSE"| UI
-    UI -.->|"Trigger 10k benchmark"| Bench
+    UI -.->|"Trigger 10k bench / AOF compact / Fault inject"| Bench
 ```
+
+### Request & Replication Lifecycle
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Client as Client / UI / Bench
+    participant Router as TCP Server & Router
+    participant Store as Store + O(1) LRU
+    participant AOF as AOF Persistence
+    participant Repl as Broadcaster (Leader)
+    participant Rep as Follower Replica (:6380)
+
+    Note over Store,AOF: Startup Recovery: AOF replays persisted SET/DEL/EXPIRE commands before accepting traffic
+
+    rect rgb(30, 41, 59)
+        Note right of Client: Write Path (SET / DEL / INCR / EXPIRE)
+        Client->>Router: SET session:42 "active" EX 60
+        Router->>Store: Mutate key + promote to LRU Head (evict Tail if full)
+        Router->>AOF: Append RESP command (everysec / always fsync)
+        Router->>Repl: Publish mutation + increment replication offset
+        Repl-->>Rep: Stream mutation over PSYNC TCP connection
+        Rep->>Rep: Apply to read-only replica store
+        Router-->>Client: +OK
+    end
+
+    rect rgb(23, 37, 84)
+        Note right of Client: Read Path (GET / TTL)
+        Client->>Router: GET session:42
+        Router->>Store: Lookup + passive TTL expiry check + LRU promote
+        Store-->>Router: "active"
+        Router-->>Client: $6\r\nactive
+    end
+
+    rect rgb(69, 26, 3)
+        Note right of Repl: Fault Injection & Partial Resync
+        Rep->>Repl: Pause replication link (missed writes buffered in 4096-entry backlog)
+        Rep->>Repl: Resume -> PSYNC <replID> <lastOffset>
+        Repl-->>Rep: +CONTINUE (replays missed delta offsets without full snapshot)
+    end
+```
+
+### Component & Package Breakdown
+
+| Layer | Package(s) | Responsibility & Key Mechanisms |
+| :--- | :--- | :--- |
+| **Binaries & Examples** | `cmd/server`, `cmd/cli`, `cmd/bench`, `examples/ecommerce_cache` | Server entrypoint (AOF replay, Leader + Replica startup, graceful shutdown), interactive REPL CLI, standalone load generator, and microservice cache-aside example |
+| **Wire Protocol & TCP** | `internal/resp`, `internal/server` | RESP2 array/bulk/integer parser & serializer, quoted-inline CLI parser, goroutine-per-connection TCP server, command router with read-only & write hooks, and `PSYNC` stream hijacking |
+| **Core Storage Engine** | `internal/store` | `sync.RWMutex`-guarded hash map combined with a sentinel doubly-linked list for `O(1)` LRU promotion/eviction plus passive & active background TTL sweeping |
+| **Durability & Replication** | `internal/aof`, `internal/replication` | Append-only file logger (`everysec` / `always` / `no` sync) with atomic compaction; Leader `Broadcaster` (4096-entry circular backlog, 3s heartbeats, `+FULLRESYNC` / `+CONTINUE`) and pause/resume `Follower` |
+| **Observability & UI** | `internal/metrics`, `internal/bench`, `internal/web`, `static/` | 60-second rolling throughput & `p99` latency ring buffer, concurrent TCP benchmark runner, and embedded HTTP REST + 1s SSE dashboard (`/` & `/demo.html`) |
 
 ---
 
@@ -131,6 +182,8 @@ go run ./examples/ecommerce_cache
 ```
 Demonstrates **Cache-Aside speedup** (`~150 ms` simulated SQL query -> `<1 ms` Mini-Redis cache hit) and a **Fixed-Window API Rate Limiter** (`5 req / 15s` using `INCR` + `EXPIRE`).
 
+![ShopFast E-Commerce Cache & Rate Limiter Demo](docs/business-demo.png)
+
 ### 5. Run All Unit & Integration Tests
 ```powershell
 go test -v ./...
@@ -162,7 +215,8 @@ mini-redis/
 ├── Dockerfile                # Multi-stage static Alpine container for cloud hosting
 ├── railway.toml              # Railway Dockerfile & /healthz deploy config
 ├── docs/
-│   └── dashboard.png         # Live dashboard screenshot
+│   ├── dashboard.png         # Live observability dashboard screenshot
+│   └── business-demo.png     # Live e-commerce cache & rate-limiter demo screenshot
 ├── cmd/
 │   ├── server/               # Main TCP + HTTP dashboard + AOF recovery binary
 │   ├── cli/                  # Interactive RESP2 terminal client
